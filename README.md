@@ -12,6 +12,28 @@ via its `MCP_SERVER_URL` env var.
 
 ---
 
+## C'est quoi un MCP, et pourquoi ?
+
+Un MCP (Model Context Protocol), c'est une façon standard de donner accès à des données à une IA.
+Plutôt que de recoder une intégration à chaque fois, on expose des « outils » une bonne fois, et
+n'importe quel assistant qui parle MCP sait les utiliser tout seul, en langage naturel.
+
+Dans ce projet, c'est ce serveur qui fait le vrai boulot : il a les accès S3, il charge la
+taxonomie, il écrit le SQL, il pose les garde-fous. L'IA, elle, ne voit jamais les données ni les
+mots de passe — elle demande juste « les hôtes de tel virus » et le serveur se débrouille.
+
+L'intérêt est surtout là : les données et l'IA ne se touchent plus directement. On peut changer de
+modèle ou de front sans rien casser ici, toute la logique reste au même endroit, et comme c'est un
+standard, le même serveur pourrait être branché sur un autre assistant sans le réécrire.
+
+Et ce n'est pas un truc de niche : **data.gouv.fr a fait pareil** avec un serveur MCP par-dessus
+ses ~74 000 jeux de données publiques, pour qu'on puisse les explorer en langage naturel au lieu de
+passer par des API. Ils le résument bien — ça n'ouvre aucune donnée nouvelle, ça rend juste
+l'existant beaucoup plus simple à atteindre. C'est exactement l'idée ici.
+[Leur retour d'expérience.](https://www.numerique.gouv.fr/actualites/serveur-mcp-datagouv-retex-clarifications-donnees-publiques-ia/)
+
+---
+
 ## Running it
 
 **Prerequisites:** the taxonomy dataset (`data/TAXONOMY.csv`, ~327 MB) is stored via
