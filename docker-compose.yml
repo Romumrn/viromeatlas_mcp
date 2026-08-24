@@ -1,0 +1,37 @@
+# Standalone dev/deploy for the ViromeChat MCP server. The FastAPI backend
+# (separate repo: viromechat) connects to it over HTTP via MCP_SERVER_URL and
+# is NOT part of this compose file.
+services:
+  mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: viromeatlas-mcp
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      # No curl in the slim image — a plain Python request is enough to know
+      # the MCP server is up. The server replies 406 to a bare GET on /mcp (it
+      # expects proper MCP-protocol headers, which a healthcheck has no
+      # business sending) — urlopen() raises HTTPError on any 4xx/5xx, so that
+      # must be treated as "server is up and answering HTTP", not a failure.
+      # Only a connection-level error (nothing listening yet) should fail.
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - |
+          import sys, urllib.error, urllib.request
+          try:
+              urllib.request.urlopen("http://localhost:8000/mcp", timeout=3)
+          except urllib.error.HTTPError:
+              pass
+          except Exception:
+              sys.exit(1)
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 15s

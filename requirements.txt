@@ -1,0 +1,8 @@
+# Dependencies for the standalone ViromeChat MCP data server (server_mcp.py).
+# Self-contained — no more -r base.txt pointing outside the repo.
+fastmcp>=3.4
+plotly>=6.0
+requests>=2.32
+duckdb>=1.1
+pandas>=2.2
+numpy>=1.26

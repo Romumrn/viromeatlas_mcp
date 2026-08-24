@@ -1,0 +1,5 @@
+# The taxonomy dataset is a large CSV (~327 MB) — store it via Git LFS so the
+# repo stays clone-able without bloating history. Requires `git lfs install`
+# once per machine before cloning/pulling.
+data/TAXONOMY.csv filter=lfs diff=lfs merge=lfs -text
+data/*.csv filter=lfs diff=lfs merge=lfs -text

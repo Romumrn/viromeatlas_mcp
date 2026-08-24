@@ -1,0 +1,197 @@
+{
+  "name": "ncbi_taxonomy",
+  "title": "NCBI Taxonomy Enriched Dataset",
+  "description": "Enriched taxonomy derived from the NCBI Taxonomy database. Each row represents one taxonomic node (species, genus, family, order, class, phylum, etc.) identified by its unique NCBI Taxonomy ID. The dataset combines taxonomic information with ecological indicators, genome assembly availability, genomic metadata, biodiversity observations, sequencing activity, and collection dates.",
+  "primary_key": [
+    "TAX_ID"
+  ],
+  "row_definition": "One row represents a single taxon in the NCBI Taxonomy hierarchy.",
+  "source": {
+    "taxonomy": "NCBI Taxonomy",
+    "enrichment": [
+      "Genome assemblies",
+      "Sequence Read Archive (SRA)",
+      "GBIF observations"
+    ]
+  },
+  "columns": [
+    {
+      "name": "TAX_ID",
+      "type": "integer",
+      "nullable": false,
+      "description": "Unique identifier assigned by the NCBI Taxonomy database."
+    },
+    {
+      "name": "ORGANISM_NAME",
+      "type": "string",
+      "nullable": false,
+      "description": "Scientific name of the taxon."
+    },
+    {
+      "name": "RANK",
+      "type": "string",
+      "description": "Taxonomic rank of the record.",
+      "allowed_values": [
+        "species",
+        "subspecies",
+        "strain",
+        "genus",
+        "family",
+        "order",
+        "class",
+        "phylum",
+        "kingdom",
+        "superkingdom",
+        "clade",
+        "other"
+      ]
+    },
+    {
+      "name": "DIVISION_NAME",
+      "type": "string",
+      "description": "Major biological division assigned by NCBI (e.g. Plants and Fungi, Mammals, Bacteria)."
+    },
+    {
+      "name": "SPECIES_NAME",
+      "type": "string",
+      "description": "Species name associated with the taxon, when applicable."
+    },
+    {
+      "name": "GENUS_NAME",
+      "type": "string",
+      "description": "Genus containing the organism."
+    },
+    {
+      "name": "FAMILY_NAME",
+      "type": "string",
+      "description": "Taxonomic family."
+    },
+    {
+      "name": "ORDER_NAME",
+      "type": "string",
+      "description": "Taxonomic order."
+    },
+    {
+      "name": "CLASS_NAME",
+      "type": "string",
+      "description": "Taxonomic class."
+    },
+    {
+      "name": "PHYLUM_NAME",
+      "type": "string",
+      "description": "Taxonomic phylum."
+    },
+    {
+      "name": "IS_ENDANGERED",
+      "type": "boolean",
+      "description": "True if the taxon is considered threatened or endangered."
+    },
+    {
+      "name": "IS_EXTINCT",
+      "type": "boolean",
+      "description": "True if the taxon is extinct."
+    },
+    {
+      "name": "IS_INVASIVE",
+      "type": "boolean",
+      "description": "True if the taxon is recognized as invasive."
+    },
+    {
+      "name": "IS_DOMESTIC",
+      "type": "boolean",
+      "description": "True if the organism is domesticated."
+    },
+    {
+      "name": "IS_MODEL",
+      "type": "boolean",
+      "description": "True if the organism is commonly used as a model organism in biological research."
+    },
+    {
+      "name": "IS_RESERVOIR",
+      "type": "boolean",
+      "description": "True if the organism is known to act as a pathogen reservoir."
+    },
+    {
+      "name": "IS_VECTOR",
+      "type": "boolean",
+      "description": "True if the organism is known to transmit pathogens between hosts."
+    },
+    {
+      "name": "HAS_GENOME_ASSEMBLY",
+      "type": "boolean",
+      "description": "True if at least one genome assembly is available for this taxon."
+    },
+    {
+      "name": "MAX_GENOME_SIZE",
+      "type": "integer",
+      "unit": "base_pairs",
+      "description": "Largest available genome assembly size for the taxon."
+    },
+    {
+      "name": "NUM_SRA_SAMPLES",
+      "type": "integer",
+      "description": "Number of sequencing samples available in the NCBI Sequence Read Archive (SRA)."
+    },
+    {
+      "name": "NUM_GBIF_OBSERVATIONS",
+      "type": "integer",
+      "description": "Number of biodiversity occurrence records available from GBIF."
+    },
+    {
+      "name": "NUM_LATLON",
+      "type": "integer",
+      "description": "Number of occurrence records containing geographic coordinates."
+    },
+    {
+      "name": "FIRST_COLLECTION_DATE",
+      "type": "date",
+      "format": "YYYY-MM-DD",
+      "description": "Earliest known collection date among available occurrence records."
+    },
+    {
+      "name": "LAST_COLLECTION_DATE",
+      "type": "date",
+      "format": "YYYY-MM-DD",
+      "description": "Most recent known collection date among available occurrence records."
+    }
+  ],
+  "semantic_tags": {
+    "domain": [
+      "taxonomy",
+      "biodiversity",
+      "genomics",
+      "ecology"
+    ],
+    "entities": [
+      "taxon",
+      "species",
+      "genus",
+      "family",
+      "genome assembly",
+      "sequencing sample",
+      "biodiversity observation"
+    ],
+    "searchable_fields": [
+      "ORGANISM_NAME",
+      "SPECIES_NAME",
+      "GENUS_NAME",
+      "FAMILY_NAME",
+      "ORDER_NAME",
+      "CLASS_NAME",
+      "PHYLUM_NAME"
+    ],
+    "common_tasks": [
+      "taxonomic lookup",
+      "biodiversity analysis",
+      "genome availability search",
+      "ecological filtering",
+      "sequencing statistics"
+    ]
+  },
+  "notes": [
+    "Each row represents a single taxon in the NCBI taxonomy.",
+    "Higher taxonomic ranks (genus, family, order, etc.) naturally have empty values for lower ranks.",
+    "Numeric metadata may be null when no information is available.",
+    "Observation and sequencing counts are snapshots and may evolve as the underlying databases are updated."
+  ]
+}
