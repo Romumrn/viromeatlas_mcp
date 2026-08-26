@@ -1,0 +1,11 @@
+# Lenient lint config for the MCP server.
+# We keep the rules that catch real problems (undefined names, unused imports,
+# obvious syntax/logic errors) and drop the noisy stylistic ones.
+line-length = 100
+
+[lint]
+# E = pycodestyle, F = pyflakes. This is the sane baseline.
+select = ["E", "F"]
+# E501 (line too long) is style-only; the server has many long, readable
+# docstrings sent verbatim to the LLM, so we don't enforce a hard wrap here.
+ignore = ["E501"]

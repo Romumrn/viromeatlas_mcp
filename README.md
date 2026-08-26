@@ -1,5 +1,7 @@
 # ViromeChat MCP server
 
+[![CI](https://github.com/Romumrn/viromeatlas_mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/Romumrn/viromeatlas_mcp/actions/workflows/ci.yml)
+
 A [FastMCP](https://gofastmcp.com/) server that owns **all** dataset access, external API calls,
 and business logic for [Viromech@t](https://github.com/Romumrn/viromechat). The client (the
 FastAPI backend / React front, in the separate `viromechat` repo) never touches a dataframe, an S3

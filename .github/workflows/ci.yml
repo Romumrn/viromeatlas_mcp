@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # Fast checks: run on every push and pull request. No Git LFS, no S3 secrets —
+  # the tests exercise pure functions and never load the taxonomy CSV or hit S3.
+  lint-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt ruff pytest
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Tests (pytest)
+        run: pytest -q
+
+  # Build the Docker image to prove the Dockerfile still works. This one needs
+  # the real TAXONOMY.csv (baked in via `COPY data/`), so it pulls Git LFS —
+  # which costs LFS bandwidth. To keep that in check it runs only on pushes to
+  # main, not on every pull request.
+  docker-build:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true          # materialize data/TAXONOMY.csv for the COPY step
+
+      - name: Build image
+        run: docker build -t viromeatlas-mcp .
