@@ -3,36 +3,27 @@
 A [FastMCP](https://gofastmcp.com/) server that owns **all** dataset access, external API calls,
 and business logic for [Viromech@t](https://github.com/Romumrn/viromechat). The client (the
 FastAPI backend / React front, in the separate `viromechat` repo) never touches a dataframe, an S3
-credential, or a column name directly — it only talks to this server over MCP/HTTP, generically,
+credential, or a column name directly. It only talks to this server over MCP/HTTP, generically,
 by reading whatever tools and resources it currently publishes.
 
 This repo is the standalone home of that server. It has **no dependency on the app repo**; the only
 contract between them is the set of MCP tools/resources documented below, consumed by the backend
 via its `MCP_SERVER_URL` env var.
 
----
-
 ## C'est quoi un MCP, et pourquoi ?
 
 Un MCP (Model Context Protocol), c'est une façon standard de donner accès à des données à une IA.
-Plutôt que de recoder une intégration à chaque fois, on expose des « outils » une bonne fois, et
-n'importe quel assistant qui parle MCP sait les utiliser tout seul, en langage naturel.
+Plutôt que de recoder une intégration à chaque fois, on expose des « outils » une bonne fois, et n'importe quel assistant qui parle MCP sait les utiliser tout seul, en langage naturel.
 
-Dans ce projet, c'est ce serveur qui fait le vrai boulot : il a les accès S3, il charge la
-taxonomie, il écrit le SQL, il pose les garde-fous. L'IA, elle, ne voit jamais les données ni les
-mots de passe — elle demande juste « les hôtes de tel virus » et le serveur se débrouille.
+Dans ce projet, c'est ce serveur qui fait le vrai boulot : il a les accès S3, il charge la taxonomie, il écrit le SQL, il pose les garde-fous. L'IA, elle, ne voit jamais les données, ni les acces S3, ni les mots de passe, elle demande juste « les hôtes de tel virus » et le serveur lui renvois lme resultats.
 
-L'intérêt est surtout là : les données et l'IA ne se touchent plus directement. On peut changer de
-modèle ou de front sans rien casser ici, toute la logique reste au même endroit, et comme c'est un
-standard, le même serveur pourrait être branché sur un autre assistant sans le réécrire.
+L'intérêt est surtout là : les données et l'IA ne se touchent plus directement. On peut changer de modèle ou de front sans rien casser ici, toute la logique reste au même endroit, et comme c'est un standard, le même serveur pourrait être branché sur un autre assistant sans le réécrire. Ce qui peut etre tres pratique pour ouvir l'acces a un plus grand nombre. 
 
-Et ce n'est pas un truc de niche : **data.gouv.fr a fait pareil** avec un serveur MCP par-dessus
-ses ~74 000 jeux de données publiques, pour qu'on puisse les explorer en langage naturel au lieu de
-passer par des API. Ils le résument bien — ça n'ouvre aucune donnée nouvelle, ça rend juste
-l'existant beaucoup plus simple à atteindre. C'est exactement l'idée ici.
-[Leur retour d'expérience.](https://www.numerique.gouv.fr/actualites/serveur-mcp-datagouv-retex-clarifications-donnees-publiques-ia/)
+La techno du MCp n'est absolument pas un truc niche, de geek de l'IA, c'est en pleine expension : **data.gouv.fr a fait pareil** avec un serveur MCP par-dessus
+ses ~74 000 jeux de données publiques, pour qu'on puisse les explorer en langage naturel au lieu de passer par des API. Ils le résument bien, ça n'ouvre aucune donnée nouvelle, ça rend juste
+l'existant beaucoup plus simple à atteindre. C'est exactement l'idée ici, voir plus fino dans leur 
+[article](https://www.numerique.gouv.fr/actualites/serveur-mcp-datagouv-retex-clarifications-donnees-publiques-ia/)
 
----
 
 ## Running it
 
@@ -58,13 +49,13 @@ docker compose up --build
 ```
 
 Either way it starts an HTTP server on `0.0.0.0:8000`, MCP endpoint at `/mcp`
-(`http://localhost:8000/mcp` — this is what the backend points `MCP_SERVER_URL` at). On startup it:
+(`http://localhost:8000/mcp`, this is what the backend points `MCP_SERVER_URL` at). On startup it:
 
 1. Loads `data/TAXONOMY.csv` fully into memory as `df_taxo`.
 2. Loads the two column-description files (`data/v@_columns_description.csv` and
    `data/TAXONOMY_columns_description.json`) that back the two MCP resources below.
 3. Opens an in-memory DuckDB connection, installs the `httpfs` and `spatial` extensions, and
-   registers a `host` view over the S3 Parquet dataset — **the Parquet file is never loaded into
+   registers a `host` view over the S3 Parquet dataset, **the Parquet file is never loaded into
    memory**; every `query_host_sql` call is pushed down to S3 by DuckDB (column/row-group pruning).
 
 ### Tests
@@ -92,7 +83,7 @@ async with Client("http://localhost:8000/mcp") as mcp:
 ```
 
 The client should discover tools and resources dynamically (`list_tools()` / `list_resources()`)
-and dispatch on `artifact["type"]` — **never** hard-code tool names or column knowledge. That is
+and dispatch on `artifact["type"]`, **never** hard-code tool names or column knowledge. That is
 what keeps the two repos decoupled: adding a tool here that reuses an existing artifact type needs
 no client change.
 
@@ -100,7 +91,7 @@ no client change.
 
 ## Resources
 
-Resources are static, read-once knowledge — not something the LLM "calls" like a tool. The client
+Resources are static, read-once knowledge, not something the LLM "calls" like a tool. The client
 reads them once per conversation and folds their content into the system prompt.
 
 | URI | Content | Source |
@@ -120,14 +111,14 @@ resources via `list_resources()` and reads each one generically.
 ```jsonc
 {
   "success": true,           // or false
-  "content": "human-readable text — this is what the LLM reads back as the tool result",
+  "content": "human-readable text, what the LLM reads back as the tool result",
   "artifacts": [ ... ]        // structured extras the client can render; [] if none
 }
 ```
 
 On failure, `content` holds the error message (with retry guidance where possible) and
 `artifacts` is empty. The two helpers `_ok(content, artifacts)` / `_fail(content)` at the top of
-`server_mcp.py` build this shape — always use them instead of hand-rolling a dict.
+`server_mcp.py` build this shape. Always use them instead of hand-rolling a dict.
 
 ### Artifact types
 
@@ -139,7 +130,7 @@ On failure, `content` holds the error message (with retry guidance where possibl
 | `table` | `query_host_sql`, `query_dataframe` | `{"type": "table", "rows": [...], "columns": [...], "total_rows": N}` | Tracked as executed SQL/code in "Sources"; `rows` capped to `preview_rows` |
 | `plotly` | `create_visualization`, `create_map` | `{"type": "plotly", "figure": {...}}` (from `fig.to_json()`, parsed back to a dict) | Rendered plotly chart |
 
-The client dispatches purely on `artifact["type"]` — never on the tool's name. Adding a
+The client dispatches purely on `artifact["type"]`, never on the tool's name. Adding a
 tool that reuses an existing artifact type (e.g. another `"table"`-returning tool) requires **no
 client change at all**.
 
@@ -156,35 +147,35 @@ title match (flagged as a "fuzzy match" note in the content). Returns a `url` ar
 
 Searches PubMed (NCBI E-utilities `esearch` + `efetch`, db=`pubmed`) and returns title, authors,
 journal, year, abstract, DOI, and PMID for each hit. Returns a `pubmed` artifact with every real
-PMID found — this is the sole source of truth for the client's PMID hallucination guard.
+PMID found. This is the sole source of truth for the client's PMID hallucination guard.
 
 ### `ncbi_taxonomy_search(name: str) -> dict`
 
-Resolves any organism name — acronym, common name, or scientific name — against the **NCBI
+Resolves any organism name (acronym, common name, or scientific name) against the **NCBI
 Taxonomy** database (E-utilities, db=`taxonomy`). Returns, for every match: scientific name, rank
-(species/genus/family/…), division, full lineage, and known synonyms/acronyms. This is the
+(species/genus/family, and so on), division, full lineage, and known synonyms/acronyms. This is the
 authoritative way to turn `HIV` into `Human immunodeficiency virus 1` / genus `Lentivirus`, or to
 check whether a name is a genus or a family, without depending on Wikipedia's phrasing. Returns an
 `ncbi_taxonomy` artifact for the top match.
 
 > Implementation note: NCBI's `efetch` XML nests one `<Taxon>` per ancestor rank inside each
-> result's `<LineageEx>`. The parser only iterates `root.findall("Taxon")` (direct children) —
+> result's `<LineageEx>`. The parser only iterates `root.findall("Taxon")` (direct children);
 > using `.//Taxon` would also pick up every ancestor as if it were a separate match.
 
 ### `query_host_sql(sql: str, preview_rows: int = 50) -> dict`
 
 Runs a read-only `SELECT` against the `host` view (the S3 Parquet dataset), returning a `table`
 artifact. This is the **required first step** before `query_dataframe`, `create_visualization`, or
-`create_map` can use `df_host` — those tools operate on the result of the *last* `query_host_sql`
+`create_map` can use `df_host`. Those tools operate on the result of the *last* `query_host_sql`
 call (`ctx.last_host_result`), never on the full dataset.
 
 Guardrails enforced before execution:
-* Only a single `SELECT` statement — `INSERT/UPDATE/DELETE/DDL/PRAGMA/...` are rejected by
+* Only a single `SELECT` statement; `INSERT/UPDATE/DELETE/DDL/PRAGMA/...` are rejected by
   `_FORBIDDEN_SQL_KEYWORDS`.
 * **Bare `SELECT *` is rejected outright.** `host` has ~65 columns including a heavy `geometry`
   blob; pulling every column for every matching row over S3 is what caused multi-minute timeouts
   before this guard existed. Callers must project only the columns they need.
-* Coordinates live in a native `GEOMETRY` point column, not plain `lat`/`lon` — extract them with
+* Coordinates live in a native `GEOMETRY` point column, not plain `lat`/`lon`. Extract them with
   `ST_X(geometry) AS lon, ST_Y(geometry) AS lat` (the `spatial` extension is loaded at startup).
 
 ### `query_dataframe(code: str, preview_rows: int = 50) -> dict`
@@ -206,9 +197,9 @@ that the preceding `query_host_sql` call already extracted `lon`/`lat` from `geo
 `plotly` artifact.
 
 **Mandatory sample identifier**: the resulting figure is rejected unless `primary_id` (the
-BioSample accession) appears in `hover_data` — every plotted point must be traceable back to its
+BioSample accession) appears in `hover_data`. Every plotted point must be traceable back to its
 exact sample. Enforced in code (`_check_hover_has_column(fig, "primary_id")`), not just requested
-in the docstring — a map missing it is a hard `_fail(...)`.
+in the docstring. A map missing it is a hard `_fail(...)`.
 
 ---
 
@@ -217,13 +208,13 @@ in the docstring — a map missing it is a hard `_fail(...)`.
 To add a new tool:
 
 1. Write it as a plain function decorated with `@mcp.tool`, returning `_ok(content, artifacts)` or
-   `_fail(content)` — never a hand-built dict.
+   `_fail(content)`, never a hand-built dict.
 2. If it produces something the client should render specially (a link, a table, a figure), reuse
-   an existing artifact `type` from the table above whenever the shape fits — this means zero
+   an existing artifact `type` from the table above whenever the shape fits. This means zero
    client changes. Only invent a new `type` (and wire it into the client's dispatch loop) if the
    shape is genuinely new.
 3. Put every usage rule, caveat, and example **in the tool's docstring**. It is sent verbatim to
-   the LLM as the tool's description — this is the only place dataset-specific guidance should live.
+   the LLM as the tool's description. This is the only place dataset-specific guidance should live.
 4. If the tool needs a UI-configurable default (like `preview_rows` or `wikipedia_limit`), just
    name the parameter that; the client applies the matching expert setting to any tool whose JSON
    schema declares a parameter with that name.
@@ -237,10 +228,10 @@ To add a new tool:
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
-| `ENDPOINT` | yes | — | S3-compatible endpoint hostname |
-| `ACCESS_KEY` | yes | — | S3 access key |
-| `SECRET_KEY` | yes | — | S3 secret key |
-| `BUCKET` | yes | — | S3 bucket name |
+| `ENDPOINT` | yes | (none) | S3-compatible endpoint hostname |
+| `ACCESS_KEY` | yes | (none) | S3 access key |
+| `SECRET_KEY` | yes | (none) | S3 secret key |
+| `BUCKET` | yes | (none) | S3 bucket name |
 | `VIRAL_HOST_DATASET` | yes | `*.parquet` | Object key of the Parquet dataset inside the bucket |
 | `REGION` | no | `fr` | S3 region |
 | `S3_URL_STYLE` | no | `path` | DuckDB `s3_url_style` setting |
