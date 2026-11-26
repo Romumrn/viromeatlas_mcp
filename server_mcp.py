@@ -656,6 +656,27 @@ def query_host_sql(sql: str, preview_rows: int = DEFAULT_PREVIEW_ROWS) -> dict:
       'HIV').
     - Add a LIMIT (a few thousand rows) unless you really need everything
       matching the filter.
+    - FILTERING ON A VIRUS NAME — there are TWO name columns and a virus
+      can be in one but not the other:
+        * VIRUS_TAX_NAME: the virus name as recorded, e.g. 'Shamonda virus',
+          'Lumpy skin disease virus'. Common virus names live HERE.
+        * VIRUS_SPECIES: the ICTV binomial species, e.g. 'Orthobunyavirus
+          schmallenbergense', 'Capripoxvirus lumpyskinpox'. Often NULL, and
+          one species groups several viruses (Shamonda, Schmallenberg, ...).
+      So for a specific virus ALWAYS filter on BOTH columns, with the virus
+      name the user gave:
+        WHERE (VIRUS_TAX_NAME ILIKE '%Shamonda virus%'
+               OR VIRUS_SPECIES ILIKE '%Shamonda virus%')
+      Never filter on VIRUS_SPECIES alone with a common virus name — it
+      returns 0 rows even though the virus is in the dataset.
+      Do NOT add the binomial species from ncbi_taxonomy_search to that
+      filter: 'Orthobunyavirus schmallenbergense' also matches Schmallenberg,
+      Sathuperi and Douglas viruses, so the answer would mix in other
+      viruses. Filter on VIRUS_SPECIES = binomial only when the user asks
+      about the whole species, and then report the VIRUS_TAX_NAME breakdown.
+    - If a lookup query (e.g. SELECT DISTINCT VIRUS_TAX_NAME ...) shows the
+      virus exists, IMMEDIATELY run the real query with that exact value —
+      never conclude the dataset has no data for it.
 
     Examples:
         -- Counts / composition
@@ -666,10 +687,18 @@ def query_host_sql(sql: str, preview_rows: int = DEFAULT_PREVIEW_ROWS) -> dict:
         LIMIT 1000
 
         -- Rows for query_dataframe / create_visualization
-        SELECT VIRUS_SPECIES, HOST_TAX_NAME, COUNTRY, DISEASE_STATUS
+        SELECT VIRUS_TAX_NAME, VIRUS_SPECIES, HOST_TAX_NAME, COUNTRY, DISEASE_STATUS
         FROM host
         WHERE VIRUS_FAMILY ILIKE '%poxviridae%'
         LIMIT 10000
+
+        -- One specific virus (name columns: see FILTERING ON A VIRUS NAME)
+        SELECT VIRUS_TAX_NAME, HOST_TAX_NAME, COUNTRY,
+               PARSED_COLLECTION_DATE_START, PARSED_COLLECTION_DATE_END
+        FROM host
+        WHERE (VIRUS_TAX_NAME ILIKE '%Shamonda virus%'
+               OR VIRUS_SPECIES ILIKE '%Shamonda virus%')
+        LIMIT 5000
 
         -- Rows for create_map (coordinates MUST be extracted like this;
         -- sample_id MUST always be included — it's the sample identifier
@@ -683,7 +712,7 @@ def query_host_sql(sql: str, preview_rows: int = DEFAULT_PREVIEW_ROWS) -> dict:
         # We also want to make sure that we only include rows where the geometry is not null, since we can't map points without coordinates.
         SELECT ST_X(geometry) AS lon, ST_Y(geometry) AS lat,
                COALESCE(primary_id, secondary_id) AS sample_id,
-               VIRUS_SPECIES, HOST_TAX_NAME, COUNTRY
+               VIRUS_TAX_NAME, HOST_TAX_NAME, COUNTRY
         FROM host
         WHERE VIRUS_FAMILY ILIKE '%poxviridae%' AND geometry IS NOT NULL
         LIMIT 50000
@@ -714,10 +743,15 @@ def query_host_sql(sql: str, preview_rows: int = DEFAULT_PREVIEW_ROWS) -> dict:
 
     if result.empty:
         return _fail(
-            "Error: query returned 0 rows. Try a broader ILIKE filter, "
-            "check exact values first with e.g. "
-            "\"SELECT DISTINCT VIRUS_FAMILY FROM host LIMIT 50\", "
-            "or use the full scientific name instead of an acronym."
+            "Error: query returned 0 rows. If you filtered on a virus name, "
+            "filter on BOTH name columns: (VIRUS_TAX_NAME ILIKE '%name%' OR "
+            "VIRUS_SPECIES ILIKE '%name%') — common virus names like "
+            "'Shamonda virus' are in VIRUS_TAX_NAME, not VIRUS_SPECIES. "
+            "Otherwise try a broader ILIKE filter, check exact values first "
+            "with e.g. \"SELECT DISTINCT VIRUS_TAX_NAME FROM host WHERE "
+            "VIRUS_TAX_NAME ILIKE '%term%' LIMIT 50\", or use the full "
+            "scientific name instead of an acronym. A 0-row result does NOT "
+            "mean the virus is absent from the dataset until you've checked that."
         )
 
     ctx.last_host_result = result
@@ -858,8 +892,9 @@ def create_map(code: str) -> dict:
     Execute pandas/Plotly code to create a geographic map showing
     virus-host observation locations.
 
-    MANDATORY: Use ONLY px.scatter_mapbox() and mapbox_style. NEVER use
-    scatter_map or map_style.
+    MANDATORY: Use ONLY px.scatter_map() and map_style (Plotly 7, MapLibre).
+    NEVER use scatter_mapbox, Scattermapbox or mapbox_style — they were
+    removed from Plotly 7 and will raise an AttributeError.
 
     Available variables inside your code: df_taxo, df_host, pd, np, px, go
 
@@ -889,14 +924,14 @@ def create_map(code: str) -> dict:
     dropna also includes sample_id: a point with neither a BioSample nor a
     GenBank accession cannot be traced back to a sample and must not be shown.
         data = df_host.dropna(subset=['lat', 'lon', 'sample_id'])
-        fig = px.scatter_mapbox(
+        fig = px.scatter_map(
             data, lat='lat', lon='lon',
-            hover_name='VIRUS_SPECIES',
+            hover_name='VIRUS_TAX_NAME',
             hover_data=['sample_id', 'HOST_TAX_NAME', 'COUNTRY'],
-            color='VIRUS_SPECIES',
+            color='VIRUS_TAX_NAME',
             zoom=1, title='TITLE'
         )
-        fig.update_layout(mapbox_style='open-street-map')
+        fig.update_layout(map_style='open-street-map')
 
     Replace TITLE with a descriptive title. You MUST assign the figure to 'fig'.
 
@@ -906,9 +941,17 @@ def create_map(code: str) -> dict:
     query_host_sql again with a broader filter.
 
     Args:
-        code: Plotly code using scatter_mapbox. Must assign the figure to 'fig'.
+        code: Plotly code using scatter_map. Must assign the figure to 'fig'.
     """
     try:
+        if "mapbox" in code.lower():
+            return _fail(
+                "Error: Mapbox APIs (px.scatter_mapbox, go.Scattermapbox, "
+                "mapbox_style) were removed in Plotly 7. Use px.scatter_map(...) "
+                "and fig.update_layout(map_style='open-street-map') instead — "
+                "same arguments otherwise. Retry create_map with that change."
+            )
+
         if "df_host" in code and ctx.last_host_result is None:
             return _fail(
                 "Error: df_host is not available yet — it lives on S3 and is no "
@@ -948,7 +991,7 @@ def create_map(code: str) -> dict:
                 "point MUST be traceable back to its exact sample. Fix BOTH: "
                 "1) your query_host_sql SELECT must include "
                 "COALESCE(primary_id, secondary_id) AS sample_id, and "
-                "2) hover_data=[...] in px.scatter_mapbox must include 'sample_id'. "
+                "2) hover_data=[...] in px.scatter_map must include 'sample_id'. "
                 "Retry create_map with sample_id in hover_data."
             )
 

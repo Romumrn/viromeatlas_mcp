@@ -194,7 +194,7 @@ a blank chart. Returns a `plotly` artifact.
 
 ### `create_map(code: str) -> dict`
 
-Same as `create_visualization`, but enforces `px.scatter_mapbox(...)` (never `scatter_map`) and
+Same as `create_visualization`, but enforces `px.scatter_map(...)` / `map_style` (Plotly 7 — the removed `*mapbox` APIs are rejected) and
 that the preceding `query_host_sql` call already extracted `lon`/`lat` from `geometry`. Returns a
 `plotly` artifact.
 
