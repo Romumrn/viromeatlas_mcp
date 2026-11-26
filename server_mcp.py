@@ -654,8 +654,11 @@ def query_host_sql(sql: str, preview_rows: int = DEFAULT_PREVIEW_ROWS) -> dict:
     - Use the FULL scientific name (family/genus/species), never an
       acronym (e.g. 'Orthopoxvirus' not 'MPOX'; 'Lentivirus humimdef1' not
       'HIV').
-    - Add a LIMIT (a few thousand rows) unless you really need everything
-      matching the filter.
+    - Always add a LIMIT. Use LIMIT 10000 for rows you will map or plot
+      (create_map / create_visualization) — never less, or the map silently
+      drops points. If the result has exactly as many rows as the LIMIT, it
+      was truncated: say so in your answer (e.g. "showing the first 10,000
+      of more observations") and give the true total from a COUNT(*) query.
     - FILTERING ON A VIRUS NAME — there are TWO name columns and a virus
       can be in one but not the other:
         * VIRUS_TAX_NAME: the virus name as recorded, e.g. 'Shamonda virus',
@@ -698,7 +701,7 @@ def query_host_sql(sql: str, preview_rows: int = DEFAULT_PREVIEW_ROWS) -> dict:
         FROM host
         WHERE (VIRUS_TAX_NAME ILIKE '%Shamonda virus%'
                OR VIRUS_SPECIES ILIKE '%Shamonda virus%')
-        LIMIT 5000
+        LIMIT 10000
 
         -- Rows for create_map (coordinates MUST be extracted like this;
         -- sample_id MUST always be included — it's the sample identifier
@@ -707,15 +710,15 @@ def query_host_sql(sql: str, preview_rows: int = DEFAULT_PREVIEW_ROWS) -> dict:
         -- Nucleotide accession) is populated on every single one of those,
         -- so COALESCE gives a traceable ID for ~100% of rows instead of
         -- silently dropping every sample that only has a GenBank accession)
-        #Here we want to get the coordinates of all host-virus observations for the Poxviridae family,
-        # but we only want the first 50,000 rows to avoid overloading the system.
-        # We also want to make sure that we only include rows where the geometry is not null, since we can't map points without coordinates.
+        -- Coordinates of Poxviridae observations, capped at 10,000 points
+        -- (the map limit); geometry IS NOT NULL since points without
+        -- coordinates can't be mapped.
         SELECT ST_X(geometry) AS lon, ST_Y(geometry) AS lat,
                COALESCE(primary_id, secondary_id) AS sample_id,
                VIRUS_TAX_NAME, HOST_TAX_NAME, COUNTRY
         FROM host
         WHERE VIRUS_FAMILY ILIKE '%poxviridae%' AND geometry IS NOT NULL
-        LIMIT 50000
+        LIMIT 10000
 
     Args:
         sql: A single read-only SELECT statement against the `host` table.
