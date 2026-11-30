@@ -1,6 +1,7 @@
 import os
 import re
 import json
+import textwrap
 import traceback
 import requests
 import pandas as pd
@@ -214,6 +215,20 @@ def _check_hover_column_has_no_missing_values(fig: go.Figure, column: str) -> bo
             if value is None or (isinstance(value, float) and pd.isna(value)):
                 return False
     return True
+
+
+def _run_user_code(code: str, env: dict) -> None:
+    """
+    Execute LLM-written code with `env` as its namespace.
+
+    - dedent: models often copy the docstring templates with their leading
+      indentation (code starting with a newline then 4 spaces), which is an
+      IndentationError.
+    - single namespace: exec(code, {}, env) splits globals and locals, so a
+      function defined in the code can't see variables defined next to it
+      (NameError). Using env as globals behaves like a normal script.
+    """
+    exec(textwrap.dedent(code).strip("\n"), env)
 
 
 def _check_data_not_empty(env: dict):
@@ -659,27 +674,20 @@ def query_host_sql(sql: str, preview_rows: int = DEFAULT_PREVIEW_ROWS) -> dict:
       drops points. If the result has exactly as many rows as the LIMIT, it
       was truncated: say so in your answer (e.g. "showing the first 10,000
       of more observations") and give the true total from a COUNT(*) query.
-    - FILTERING ON A VIRUS NAME — there are TWO name columns and a virus
-      can be in one but not the other:
-        * VIRUS_TAX_NAME: the virus name as recorded, e.g. 'Shamonda virus',
-          'Lumpy skin disease virus'. Common virus names live HERE.
-        * VIRUS_SPECIES: the ICTV binomial species, e.g. 'Orthobunyavirus
-          schmallenbergense', 'Capripoxvirus lumpyskinpox'. Often NULL, and
-          one species groups several viruses (Shamonda, Schmallenberg, ...).
-      So for a specific virus ALWAYS filter on BOTH columns, with the virus
-      name the user gave:
-        WHERE (VIRUS_TAX_NAME ILIKE '%Shamonda virus%'
-               OR VIRUS_SPECIES ILIKE '%Shamonda virus%')
-      Never filter on VIRUS_SPECIES alone with a common virus name — it
-      returns 0 rows even though the virus is in the dataset.
-      Do NOT add the binomial species from ncbi_taxonomy_search to that
-      filter: 'Orthobunyavirus schmallenbergense' also matches Schmallenberg,
-      Sathuperi and Douglas viruses, so the answer would mix in other
-      viruses. Filter on VIRUS_SPECIES = binomial only when the user asks
-      about the whole species, and then report the VIRUS_TAX_NAME breakdown.
-    - If a lookup query (e.g. SELECT DISTINCT VIRUS_TAX_NAME ...) shows the
-      virus exists, IMMEDIATELY run the real query with that exact value —
-      never conclude the dataset has no data for it.
+    - A name (virus, host, ...) can be stored in more than one column, and
+      a given record may fill one of them but not the others. Read the
+      schema to see which columns could hold the name you're looking for,
+      and filter on all of them (combined with OR) — filtering on a single
+      one can return 0 rows even though the data is there.
+    - A higher taxonomic rank groups several lower ones: a species name
+      can cover several distinct viruses. When the question is about one
+      specific virus, filter on that virus's own name — not on the broader
+      species/genus returned by ncbi_taxonomy_search, or the answer will
+      mix in other viruses.
+    - A 0-row result is NOT proof that the data is absent. Before
+      concluding that, check other candidate columns or look the value up
+      with a SELECT DISTINCT ... ILIKE '%term%' query. If a lookup shows
+      the value exists, IMMEDIATELY run the real query with that exact value.
 
     Examples:
         -- Counts / composition
@@ -690,17 +698,9 @@ def query_host_sql(sql: str, preview_rows: int = DEFAULT_PREVIEW_ROWS) -> dict:
         LIMIT 1000
 
         -- Rows for query_dataframe / create_visualization
-        SELECT VIRUS_TAX_NAME, VIRUS_SPECIES, HOST_TAX_NAME, COUNTRY, DISEASE_STATUS
+        SELECT VIRUS_SPECIES, HOST_TAX_NAME, COUNTRY, DISEASE_STATUS
         FROM host
         WHERE VIRUS_FAMILY ILIKE '%poxviridae%'
-        LIMIT 10000
-
-        -- One specific virus (name columns: see FILTERING ON A VIRUS NAME)
-        SELECT VIRUS_TAX_NAME, HOST_TAX_NAME, COUNTRY,
-               PARSED_COLLECTION_DATE_START, PARSED_COLLECTION_DATE_END
-        FROM host
-        WHERE (VIRUS_TAX_NAME ILIKE '%Shamonda virus%'
-               OR VIRUS_SPECIES ILIKE '%Shamonda virus%')
         LIMIT 10000
 
         -- Rows for create_map (coordinates MUST be extracted like this;
@@ -746,15 +746,13 @@ def query_host_sql(sql: str, preview_rows: int = DEFAULT_PREVIEW_ROWS) -> dict:
 
     if result.empty:
         return _fail(
-            "Error: query returned 0 rows. If you filtered on a virus name, "
-            "filter on BOTH name columns: (VIRUS_TAX_NAME ILIKE '%name%' OR "
-            "VIRUS_SPECIES ILIKE '%name%') — common virus names like "
-            "'Shamonda virus' are in VIRUS_TAX_NAME, not VIRUS_SPECIES. "
-            "Otherwise try a broader ILIKE filter, check exact values first "
-            "with e.g. \"SELECT DISTINCT VIRUS_TAX_NAME FROM host WHERE "
-            "VIRUS_TAX_NAME ILIKE '%term%' LIMIT 50\", or use the full "
-            "scientific name instead of an acronym. A 0-row result does NOT "
-            "mean the virus is absent from the dataset until you've checked that."
+            "Error: query returned 0 rows. This does NOT mean the data is "
+            "absent. The name you filtered on may be stored in another column: "
+            "read the resource://datasets/host/schema resource, then filter on "
+            "every column that could hold it (combined with OR), or look the "
+            "value up first with a SELECT DISTINCT ... ILIKE '%term%' query. "
+            "Also try a broader ILIKE filter, or the full scientific name "
+            "instead of an acronym."
         )
 
     ctx.last_host_result = result
@@ -779,6 +777,13 @@ def query_dataframe(code: str, preview_rows: int = DEFAULT_PREVIEW_ROWS) -> dict
       — a small, already-filtered subset of the S3 host table. If you
       haven't called query_host_sql yet and your code references df_host,
       this will fail with a clear message telling you to do that first.
+    - df_host holds ALL the rows of that query, not just the preview you
+      saw. Work on df_host directly — NEVER rebuild data by hand (e.g.
+      retyping rows or counts from a preview into a list): it drops rows,
+      turns missing values into strings and introduces errors.
+    - When grouping or counting, keep missing values as an explicit
+      'Unknown' group (e.g. fillna('Unknown')) and report how many there
+      are, instead of silently dropping them.
     - NEVER search with an acronym (HIV, HBV, MPOX, SARS, etc.) — resolve it
       to the full scientific name first with `ncbi_taxonomy_search`,
       e.g. HIV → 'Lentivirus humimdef1', MPOX → 'Orthopoxvirus'.
@@ -802,7 +807,7 @@ def query_dataframe(code: str, preview_rows: int = DEFAULT_PREVIEW_ROWS) -> dict
             )
 
         env = {"df_taxo": ctx.df_taxo, "df_host": ctx.last_host_result, "pd": pd, "np": np}
-        exec(code, {}, env)
+        _run_user_code(code, env)
 
         if "result" not in env:
             return _fail("Error: code must assign 'result' variable (pandas DataFrame)")
@@ -836,6 +841,12 @@ def create_visualization(code: str) -> dict:
     - df_host is the result of your MOST RECENT `query_host_sql(...)` call
       — a small, already-filtered subset of the S3 host table. Call
       query_host_sql first if you haven't yet and need df_host here.
+    - df_host holds ALL the rows of that query, not just the preview you
+      saw. Build the figure from df_host directly — NEVER retype data by
+      hand from a preview.
+    - When grouping or counting, keep missing values as an explicit
+      'Unknown' group (e.g. fillna('Unknown')) instead of silently
+      dropping them, and mention their count in your answer.
 
     You MUST assign your Plotly figure to the variable 'fig'.
 
@@ -859,7 +870,7 @@ def create_visualization(code: str) -> dict:
             )
 
         env = {"df_taxo": ctx.df_taxo, "df_host": ctx.last_host_result, "pd": pd, "np": np, "px": px, "go": go}
-        exec(code, {}, env)
+        _run_user_code(code, env)
 
         empty_err = _check_data_not_empty(env)
         if empty_err:
@@ -966,7 +977,7 @@ def create_map(code: str) -> dict:
             "df_taxo": ctx.df_taxo, "df_host": ctx.last_host_result,
             "pd": pd, "np": np, "px": px, "go": go,
         }
-        exec(code, {}, env)
+        _run_user_code(code, env)
 
         empty_err = _check_data_not_empty(env)
         if empty_err:

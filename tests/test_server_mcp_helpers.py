@@ -1,3 +1,6 @@
+import base64
+
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -199,3 +202,97 @@ def test_query_host_sql_allows_explicit_column_select_star_check_only_blocks_bar
     # this will go on to hit ctx.host_con (not connected in tests), so we
     # only assert it got past the * validation, not that it fully succeeds
     assert "SELECT *" not in (result.get("content") or "")
+
+
+# ==================== LLM code execution (_run_user_code) ====================
+# Regression tests replaying code the LLM actually sent in production logs.
+
+@pytest.fixture
+def lsdv_host(monkeypatch):
+    """A tiny df_host standing in for the result of a query_host_sql call."""
+    df = pd.DataFrame({
+        "lon": [99.78, 67.12, 36.86, 25.07],
+        "lat": [11.82, 48.13, -1.32, -29.26],
+        "sample_id": ["SAMN27298738", "SAMN27514921", "SAMN28095873", "PQ593039.1"],
+        "VIRUS_TAX_NAME": ["Lumpy skin disease virus"] * 4,
+        "HOST_TAX_NAME": [None, None, "Bos taurus", "Bos taurus"],
+        "COUNTRY": ["Thailand", "Kazakhstan", "Kenya", None],
+    })
+    monkeypatch.setattr(sm.ctx, "last_host_result", df)
+    return df
+
+
+def test_run_user_code_accepts_indented_code():
+    # Logs 2026-11-28: the model copied the docstring template with its
+    # indentation -> "IndentationError: unexpected indent".
+    env = {}
+    sm._run_user_code("\n    x = 1\n    y = x + 1\n", env)
+    assert env["y"] == 2
+
+
+def test_run_user_code_functions_see_module_level_variables():
+    # Logs 2026-11-28: a helper function referencing a dict defined next to
+    # it raised "NameError: name 'continent_map' is not defined".
+    env = {"pd": pd}
+    sm._run_user_code(
+        "continent_map = {'Kenya': 'Africa'}\n"
+        "def get_continent(c):\n"
+        "    return continent_map.get(c)\n"
+        "result = get_continent('Kenya')\n",
+        env,
+    )
+    assert env["result"] == "Africa"
+
+
+def test_create_map_runs_indented_template_code_from_logs(lsdv_host):
+    code = (
+        "\n    data = df_host.dropna(subset=['lat', 'lon', 'sample_id'])\n"
+        "    fig = px.scatter_map(\n"
+        "        data, lat='lat', lon='lon',\n"
+        "        hover_name='VIRUS_TAX_NAME',\n"
+        "        hover_data=['sample_id', 'HOST_TAX_NAME', 'COUNTRY'],\n"
+        "        color='VIRUS_TAX_NAME',\n"
+        "        zoom=1, title='Global distribution of Lumpy skin disease virus observations'\n"
+        "    )\n"
+        "    fig.update_layout(map_style='open-street-map')\n"
+    )
+    result = sm.create_map(code)
+    assert result["success"] is True, result["content"]
+    fig = result["artifacts"][0]["figure"]
+    assert fig["data"][0]["type"] == "scattermap"
+    # Plotly 7 serializes numeric arrays as base64 typed arrays ("bdata")
+    lat = fig["data"][0]["lat"]
+    n_points = len(np.frombuffer(base64.b64decode(lat["bdata"]), dtype=lat["dtype"]))
+    assert n_points == 4
+
+
+def test_create_map_rejects_removed_mapbox_api(lsdv_host):
+    result = sm.create_map("fig = px.scatter_mapbox(df_host, lat='lat', lon='lon')")
+    assert result["success"] is False
+    assert "scatter_map" in result["content"]
+
+
+def test_query_dataframe_helper_function_with_closure(lsdv_host):
+    # Same shape as the continent-mapping code from the logs, but on df_host.
+    code = (
+        "continent_map = {'Thailand': 'Asia', 'Kazakhstan': 'Asia', 'Kenya': 'Africa'}\n"
+        "def get_continent(country):\n"
+        "    return continent_map.get(country, 'Unknown')\n"
+        "df = df_host.copy()\n"
+        "df['continent'] = df['COUNTRY'].apply(get_continent)\n"
+        "result = df.groupby('continent').size().reset_index(name='n')\n"
+    )
+    result = sm.query_dataframe(code)
+    assert result["success"] is True, result["content"]
+    counts = {r["continent"]: r["n"] for r in result["artifacts"][0]["rows"]}
+    assert counts == {"Africa": 1, "Asia": 2, "Unknown": 1}
+
+
+def test_create_visualization_runs_indented_code(lsdv_host):
+    code = (
+        "\n    data = df_host.assign(COUNTRY=df_host['COUNTRY'].fillna('Unknown'))"
+        ".groupby('COUNTRY').size().reset_index(name='n')\n"
+        "    fig = px.bar(data, x='COUNTRY', y='n')\n"
+    )
+    result = sm.create_visualization(code)
+    assert result["success"] is True, result["content"]
